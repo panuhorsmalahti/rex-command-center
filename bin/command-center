@@ -29,17 +29,24 @@ find_rex() {
   done
 }
 
+# Whether the node at path $1 is version 18 or later.
+node_ok() {
+  [ -x "$1" ] && "$1" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 18 ? 0 : 1)' >/dev/null 2>&1
+}
+
+# The first node of version 18 or later: from PATH, the newest of nvm, then the
+# usual install folders. An old node in /usr/local/bin must not win over a new
+# node of nvm.
 find_node() {
   if [ -n "${NODE_BIN:-}" ]; then echo "$NODE_BIN"; return; fi
-  if command -v node >/dev/null 2>&1; then command -v node; return; fi
-  for f in /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.volta/bin/node" "$HOME/.local/bin/node" /usr/bin/node; do
-    if [ -x "$f" ]; then echo "$f"; return; fi
-  done
-  # The newest node of nvm.
+  nvm=""
   for f in "$HOME"/.nvm/versions/node/*/bin/node; do
-    if [ -x "$f" ]; then last=$f; fi
+    if node_ok "$f"; then nvm=$f; fi
   done
-  if [ -n "${last:-}" ]; then echo "$last"; fi
+  for f in "$(command -v node 2>/dev/null)" "$nvm" /opt/homebrew/bin/node "$HOME/.volta/bin/node" \
+    "$HOME/.local/bin/node" /usr/local/bin/node /usr/bin/node; do
+    if [ -n "$f" ] && node_ok "$f"; then echo "$f"; return; fi
+  done
 }
 
 rex_bin=$(find_rex)

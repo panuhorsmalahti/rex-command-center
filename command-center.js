@@ -866,13 +866,14 @@ async function selectTabPr(windowId) {
   draw();
 }
 
-// Show a tab. A tab of the session of the list: make it the active tab of
-// that session. A tab of another session: ask the Rex app that shows the
+// Show a tab. A tab of the session of the list: lib/follow.lua moves the
+// list into the tab first, and then shows the tab, so you never see the tab
+// without the list. A tab of another session: ask the Rex app that shows the
 // list to go to it. When no app shows the list, a tab of another session
 // stays as it is: a change there can move the view of somebody else.
 async function showTab(tab, sessionId) {
   if (tab.session_id === sessionId) {
-    return api("session.focus_window", { session_id: tab.session_id, window_id: tab.window_id });
+    return run(REX, followArgs([`tab=${tab.window_id}`]), { encoding: "utf8", timeout: 15000 });
   }
   const list = await run(REX, ["client", "ls", "--json"], { encoding: "utf8", timeout: 10000 });
   const clients = parseJson(list.stdout)?.clients || [];
@@ -888,7 +889,7 @@ async function showTab(tab, sessionId) {
 
 // Go to the tab that works on `pr`, if a tab does. The lookup takes some git
 // calls, and only the latest one acts. So when you click down the list, you
-// go to the tab of the PR where you stopped. The list follows you there.
+// go to the tab of the PR where you stopped.
 let tabLookup = 0;
 
 async function goToTab(pr) {
@@ -910,73 +911,62 @@ async function ownBlockSession() {
 //
 // A Rex pane is in one tab, and no pane shows in all tabs. So the list
 // follows you: when you go to another tab of its session, it moves to the
-// right edge of that tab, at the width that it had. Its program keeps
-// running during the move, so nothing loads again.
+// right edge of that tab, at the width that it had. lib/follow.lua does the
+// moves. It stays connected to the Rex server, so a move comes some
+// milliseconds after the switch. The program of the list keeps running
+// during the move, so nothing loads again.
 // ---------------------------------------------------------------------------
 
-// The tabs you were in, most recent last.
-const visited = [];
-let followChain = Promise.resolve();
+const FOLLOW_LUA = join(__dirname, "lib", "follow.lua");
+const RESTART_MS = 5000;
+let follower = null;
 
-// Moves wait for each other. Each move reads where you are when its turn
-// comes, so the last one leaves the list where you are.
-function follow() {
-  followChain = followChain.then(moveToActiveTab, () => {});
-  return followChain;
+function followArgs(extra = []) {
+  return [
+    "do",
+    "-s",
+    OWN_BLOCK,
+    FOLLOW_LUA,
+    `block=${OWN_BLOCK}`,
+    `width_file=${WIDTH_PATH}`,
+    `follow=${ui.cfg.follow}`,
+    ...extra,
+  ];
 }
 
-async function moveToActiveTab() {
-  if (DEMO || !OWN_BLOCK || !ui.cfg.follow) return;
-  const sessionId = await ownBlockSession();
-  const view = sessionId && (await api("session.view", { session_id: sessionId }));
-  if (!view) return;
-  const target = (view.windows || []).find((w) => w.window_id === view.active_window_id);
-  const mine = (view.windows || []).find((w) => blocksOf(w).includes(OWN_BLOCK));
-  if (!target || !mine || target === mine) return;
-  const anchor = rightEdge(target, OWN_BLOCK);
-  if (!anchor) return;
-  const size = await run(REX, ["block", "call", "-s", anchor, "-b", anchor, "size", "{}"], { encoding: "utf8", timeout: 10000 });
-  const ratio = splitRatio(rememberedWidth(), parseJson(size.stdout)?.columns);
-  const focusedThere = target.focused_block_id;
-  const moved = await api("session.move_block", {
-    session_id: sessionId,
-    block_id: OWN_BLOCK,
-    anchor_block_id: anchor,
-    direction: "horizontal",
-    side: "after",
-    ratio: Number(ratio.toFixed(3)),
+// Run lib/follow.lua while the list runs. For each tab switch, it prints a
+// line, and the list selects the PR of the new tab. When the script stops
+// (when the Rex server restarts, for example), the list starts it again.
+function watchTabs() {
+  if (!OWN_BLOCK || DEMO) return;
+  const child = spawn(REX, followArgs(), { stdio: ["ignore", "pipe", "ignore"] });
+  follower = { child, follow: ui.cfg.follow };
+  let buffer = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (data) => {
+    buffer += data;
+    for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
+      const msg = parseJson(buffer.slice(0, nl));
+      buffer = buffer.slice(nl + 1);
+      if (msg?.type === "tab" && msg.window_id) selectTabPr(msg.window_id);
+    }
   });
-  // A block that had the focus of its tab takes the focus with it. Give the
-  // focus back to the pane that you were in.
-  if (moved && mine.focused_block_id === OWN_BLOCK && focusedThere && focusedThere !== OWN_BLOCK) {
-    await api("session.focus_block", { session_id: sessionId, block_id: focusedThere });
-  }
+  child.on("error", () => {}); // "close" comes next
+  child.on("close", () => {
+    if (follower?.child !== child) return; // a new script replaced it
+    follower = null;
+    setTimeout(watchTabs, RESTART_MS);
+  });
 }
 
-// When the last of your panes in a tab exits, the list is alone in the tab,
-// and it keeps the tab open. Without the list, Rex closes the tab. So the
-// list takes you to the tab you were in before, or else to the tab beside it.
-// The list follows you, and the empty tab closes, as Rex closes a tab when
-// its last pane moves away. Only when you are in that tab: in other cases,
-// the list follows you already.
-const LEAVE_COOLDOWN_MS = 1000;
-let leaving = false;
-
-async function leaveIfAlone() {
-  if (leaving || DEMO || !OWN_BLOCK || !ui.cfg.follow) return;
-  const sessionId = await ownBlockSession();
-  const view = sessionId && (await api("session.view", { session_id: sessionId }));
-  if (!view) return;
-  const windows = view.windows || [];
-  const mine = windows.find((w) => blocksOf(w).includes(OWN_BLOCK));
-  if (!mine || blocksOf(mine).length !== 1 || view.active_window_id !== mine.window_id) return;
-  const others = windows.filter((w) => w !== mine).map((w) => w.window_id);
-  if (!others.length) return;
-  leaving = true;
-  setTimeout(() => (leaving = false), LEAVE_COOLDOWN_MS);
-  const at = windows.indexOf(mine);
-  const next = visited.filter((id) => others.includes(id)).pop() || windows[at - 1]?.window_id || windows[at + 1]?.window_id;
-  if (next) await api("session.focus_window", { session_id: sessionId, window_id: next });
+// When `follow` changes in the configuration file, start lib/follow.lua
+// again with the new value.
+function syncFollower() {
+  if (!follower || follower.follow === ui.cfg.follow) return;
+  const old = follower.child;
+  follower = null;
+  old.kill();
+  watchTabs();
 }
 
 // The width of the list when it shares its tab, and its tab is not zoomed. A
@@ -997,46 +987,6 @@ function noteWidth() {
     const size = parseJson(r.stdout);
     if (size?.columns && (size.desired || []).length) rememberWidth(size.columns);
   }, 500);
-}
-
-// Rex tells `rex events` of each change in the session of the list: a switch
-// of tab, and each change of the layout. When the stream stops (when the Rex
-// server restarts, for example), the list starts it again.
-const RESUBSCRIBE_MS = 5000;
-let viewTimer = null;
-
-function watchEvents() {
-  if (!OWN_BLOCK || DEMO) return;
-  const child = spawn(REX, ["events", "-s", OWN_BLOCK, "--json"], { stdio: ["ignore", "pipe", "ignore"] });
-  let buffer = "";
-  child.stdout.setEncoding("utf8");
-  child.stdout.on("data", (data) => {
-    buffer += data;
-    for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
-      const line = buffer.slice(0, nl);
-      buffer = buffer.slice(nl + 1);
-      const msg = parseJson(line);
-      const ev = msg?.type === "session_event" ? msg.payload?.event : null;
-      if (!ev) continue;
-      if (ev.type === "active_window_changed") tabFocused(ev.payload?.window_id);
-      if (ev.type === "session_view_changed") {
-        // A burst of changes: look one time, after the burst.
-        clearTimeout(viewTimer);
-        viewTimer = setTimeout(leaveIfAlone, 200);
-      }
-    }
-  });
-  child.on("error", () => {}); // "close" comes next
-  child.on("close", () => setTimeout(watchEvents, RESUBSCRIBE_MS));
-  process.on("exit", () => child.kill());
-}
-
-function tabFocused(id) {
-  if (!id) return;
-  if (visited.includes(id)) visited.splice(visited.indexOf(id), 1);
-  visited.push(id);
-  follow();
-  selectTabPr(id);
 }
 
 // ---------------------------------------------------------------------------
@@ -1107,6 +1057,7 @@ async function refresh() {
   draw();
   // The list starts on the PR of the tab you are in.
   if (first && ui.loaded) selectTabPr();
+  syncFollower();
   ui.refreshTimer = setTimeout(refresh, ui.cfg.refresh_seconds * 1000);
 }
 
@@ -1319,7 +1270,8 @@ function runPane() {
   setInterval(draw, 30000).unref();
 
   refresh();
-  watchEvents();
+  watchTabs();
+  process.on("exit", () => follower?.child.kill());
   noteWidth();
 }
 

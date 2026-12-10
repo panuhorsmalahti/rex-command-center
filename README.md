@@ -85,11 +85,16 @@ To print the list one time, without the pane, run this command:
 
 ## It follows you
 
-A Rex pane is in one tab, and no pane shows in all tabs. So the list follows
-you. When you go to another tab of its session, the list moves to the right
-edge of that tab, at the width that it had. Resize the list one time, and it
-keeps that width in each tab. The program of the list does not stop during
-the move, so nothing loads again.
+A Rex pane is in one tab, and no pane shows in all tabs. Floating panes also
+belong to one tab. So the list follows you. When you go to another tab of its
+session, the list moves to the right edge of that tab, at the width that it
+had. Resize the list one time, and it keeps that width in each tab. The
+program of the list does not stop during the move, so nothing loads again.
+
+The move comes about 0.1 seconds after you switch tabs in the tab bar. So for
+a short time, you can see the new tab without the list. When you click a PR in
+the list, the list moves into the tab of the PR first, and then Rex shows that
+tab. So you do not see that tab without the list.
 
 When the last of your panes in a tab exits, the list is alone in that tab.
 Rex closes a tab when its last pane closes, but the list keeps the tab open.
@@ -219,15 +224,18 @@ its path.
   with `rex do`. It reads each session, tab and pane, with the folder, the
   agent and the width of each terminal. One process reads all of this, not one
   `rex` command for each pane.
-- **Events.** The list runs `rex events` for its session. A tab switch
-  (`active_window_changed`) moves the list and selects the PR of the new tab.
-  A change of the layout (`session_view_changed`) shows when the list is alone
-  in a tab. If the event stream stops, the list starts it again after 5
-  seconds.
-- **The move.** The list moves itself with `session.move_block`, beside the
-  top pane at the right edge of the new tab. If the list had the focus, the
-  focus goes back to the pane that you were in. Each move waits for the move
-  before it.
+- **Events.** While the list runs, it also runs
+  [`lib/follow.lua`](lib/follow.lua) with `rex do`. This script stays
+  connected to the Rex server and gets the events of the session of the list.
+  On a tab switch (`active_window_changed`), it moves the list, and it tells
+  the list to select the PR of the new tab. On a change of the layout
+  (`session_view_changed`), it looks for a list that is alone in a tab. If the
+  script stops, the list starts it again after 5 seconds.
+- **The move.** `follow.lua` moves the list with `session.move_block`, beside
+  the top pane at the right edge of the new tab. If the list had the focus,
+  the focus goes back to the pane that you used last in that tab. The script
+  does not start a process for each API call, so a move takes some
+  milliseconds.
 - **The width.** The list saves its width in columns in
   `~/.local/state/rex/command-center/width.json`. It saves the width only when
   it shares its tab, the tab is not zoomed, and a Rex app shows it. A terminal
@@ -240,8 +248,9 @@ its path.
   the label `Command Center`, `open` starts a new list and closes that shell.
 - **Short PATH.** The Rex server runs an action with a short `PATH`, such as
   `/usr/bin:/bin`. [`bin/command-center`](bin/command-center) finds `rex` and
-  `node` in their usual folders. Set `REX_BIN` or `NODE_BIN` to use another
-  file.
+  `node` in their usual folders. It uses the first node of version 18 or
+  later: from `PATH`, the newest of nvm, then the usual install folders. Set
+  `REX_BIN` or `NODE_BIN` to use another file.
 - **Intel tools on Apple Silicon.** Without Rosetta, an Intel build of `gh` or
   `git` cannot start. The list then tries the same tool from
   `/opt/homebrew/bin`.
@@ -257,9 +266,9 @@ its path.
 
 - herdr has Spaces. Rex has tabs in sessions. So a click goes to a tab, and
   the list follows you from tab to tab in its session.
-- herdr plugins have hooks for focus events. Rex has an event stream. So the
-  list itself watches the events while it runs. You do not need a hook or a
-  lock file.
+- herdr plugins have hooks for focus events. Rex has Lua scripts that get
+  events. So the list runs its own script while it runs. You do not need a
+  hook or a lock file.
 - A herdr pane gets a new ID when it moves. A Rex block keeps its ID. So the
   list does not save a record of its pane.
 - The herdr version nudges the split after each move, because herdr does not
