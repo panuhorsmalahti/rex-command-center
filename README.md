@@ -1,0 +1,280 @@
+# rex-command-center
+
+> A [Rex](https://www.superlogical.com/rex) pane that lists the work you have in flight. For now, that is your open pull requests, with marks for CI, merge conflicts, reviews and open review threads.
+
+![The Command Center pane lists twelve pull requests from four repositories. Each pull request has marks for its checks, its review state, its merge conflicts and its open review threads.](docs/screenshot.png)
+
+<sub>Demo mode: the repositories and the pull requests are made up.</sub>
+
+This is the Rex version of
+[`herdr-command-center`](https://github.com/panuhorsmalahti/herdr-command-center).
+The list is a normal terminal pane. You can move it, resize it and zoom it
+like each other pane. When you go to another tab, the list goes with you.
+In the Rex API, a tab is a window and a pane is a block.
+
+The list uses the same marks as
+[`rex-github-tabs`](https://github.com/panuhorsmalahti/rex-github-tabs). So a
+pull request looks the same in a tab name and in the list.
+
+## Requirements
+
+- Rex 1.0 or later. The list was verified with Rex 1.0.1 on macOS.
+- Node.js 18 or later.
+- `git`.
+- The GitHub CLI, [`gh`](https://cli.github.com), logged in.
+
+You do not need npm packages or a build step.
+
+## Install
+
+1. Clone the repository:
+
+   ```sh
+   git clone https://github.com/panuhorsmalahti/rex-command-center ~/.local/share/rex-command-center
+   ```
+
+2. Add the lines of [`examples/init.lua`](examples/init.lua) to
+   `~/.config/rex/init.lua`. If you cloned the repository to another folder,
+   change the path in the first line.
+
+3. Make the Rex server read the file again:
+
+   ```sh
+   rex config reload
+   ```
+
+The command palette now has the command **Command Center: Open**. To give it a
+key, remove the `--` before the `rex.bind` line in your `init.lua`. Pick a key
+that the Rex app does not use.
+
+## Open it
+
+Use **Command Center: Open** in the command palette. Or run this command in a
+Rex terminal:
+
+```sh
+~/.local/share/rex-command-center/bin/command-center open
+```
+
+The list opens at the right edge of the tab you are in, at the width that you
+gave it last. If the list is open already, the command goes to it and does not
+open a second list.
+
+These keys work in the list:
+
+| Key | Action |
+| --- | --- |
+| `↑` `↓`, `k` `j` | Move the selection. |
+| Click a PR | Select the PR, and go to [its tab](#prs-and-their-tabs) if a tab works on it. |
+| Double-click a PR | Open the PR in your browser. |
+| Mouse wheel | Move the selection. |
+| `PgUp` `PgDn`, `g` `G` | Move one page, to the top, or to the bottom. |
+| `⏎`, `o` | Open the selected PR in your browser. |
+| `r` | Refresh now. |
+| `q`, `Esc` | Close the list. Rex closes its pane. |
+
+The list opens a PR with `rex open`. So the PR opens in the browser of the
+computer with the Rex app, also when the Rex server is on another machine. If
+`rex open` fails, the list uses `gh pr view --web`.
+
+To print the list one time, without the pane, run this command:
+
+```sh
+~/.local/share/rex-command-center/bin/command-center once
+```
+
+## It follows you
+
+A Rex pane is in one tab, and no pane shows in all tabs. So the list follows
+you. When you go to another tab of its session, the list moves to the right
+edge of that tab, at the width that it had. Resize the list one time, and it
+keeps that width in each tab. The program of the list does not stop during
+the move, so nothing loads again.
+
+When the last of your panes in a tab exits, the list is alone in that tab.
+Rex closes a tab when its last pane closes, but the list keeps the tab open.
+So the list takes you to the tab you were in before. The list follows you, and
+Rex closes the empty tab. This is what Rex does without the list.
+
+The list follows you only in its own session. If you go to another session,
+the list stays in its tab.
+
+Set `follow = false` to keep the list in the tab where you opened it.
+
+## PRs and their tabs
+
+When you click a PR, you go to the tab that works on it. That is a tab with a
+pane whose checkout has the branch of the PR, in a clone of its repository.
+With `rex-github-tabs`, this is the tab with the name of the PR. If no tab works
+on the PR, the click only selects the PR. A click on the PR of the tab that you
+are in also only selects it.
+
+This also works in the other direction. When you go to a tab that works on a
+PR, the list selects that PR and scrolls to it. When the list opens, it starts
+on the PR of the tab you are in. A tab that works on no PR does not change the
+selection.
+
+These rules find the tab of a PR:
+
+- A branch counts under its own name and under the name that it was pushed
+  as. So the worktree branch `worktree/fix-login`, pushed as `fix/login`, finds
+  the PR of `fix/login`.
+- During a rebase, HEAD is detached. The branch of the rebase counts.
+- Claude Code can move a session into a worktree, but its process stays in
+  the folder where it started. The list reads the real folder from the
+  transcript of the session.
+- A tab in the session of the list wins over a tab in another session. In one
+  session, a tab where an agent has the branch wins over a tab with only a
+  shell.
+- When one tab has the branches of more than one PR, the PR of the focused
+  pane wins. Then the PR of an agent wins.
+
+A click goes to a tab in another session only through the Rex app that shows
+the list. If no Rex app shows the list, a click does not change other sessions.
+
+## The marks
+
+The marks are the same as the marks of `rex-github-tabs`. Each kind of mark
+has its own column, so the marks align down the list. The list does not show a
+column that no PR uses.
+
+| Mark | Meaning |
+| --- | --- |
+| 📝 | The PR is approved. |
+| ✅ | All checks passed. |
+| ❌ | A check failed, also when other checks still run. |
+| 🟡 | Checks still run. |
+| 🔀 | The PR has merge conflicts. This mark replaces the CI mark. |
+| 💬 | The PR has review threads that nobody resolved. |
+| 🟣 | The PR is merged. You see this mark only with a `query` that finds merged PRs. |
+
+Draft PRs are dim. Set `show_drafts = false` to remove them. The column on the
+right shows when each PR changed last.
+
+The list puts the PRs in groups by repository. The repository with the most
+recently updated PR is first. In each group, the newest PR is first.
+
+## Configuration
+
+The configuration file is optional. Each key has a default. Copy
+[`examples/config.toml`](examples/config.toml) to start:
+
+```sh
+cp ~/.local/share/rex-command-center/examples/config.toml ~/.config/rex/command-center.toml
+```
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `query` | `"is:pr is:open author:@me archived:false"` | The GitHub search that picks the PRs. |
+| `exclude_repos` | `[]` | The repositories (`"owner/name"`) whose PRs the list never shows. |
+| `show_drafts` | `true` | Show draft PRs (dim). `false` removes them. |
+| `refresh_seconds` | `120` | How often the list refreshes by itself. The minimum is 30. |
+| `follow` | `true` | Move the list to the tab you go to. `false` keeps it in its tab. |
+
+`query` takes anything that the GitHub search box takes:
+
+```toml
+query = "is:pr is:open author:@me org:acme"             # one organization
+query = "is:pr is:open review-requested:@me"            # PRs that wait for your review
+query = "is:pr author:@me merged:>=2026-10-01"          # merged PRs, marked 🟣
+```
+
+To hide some repositories without a change to the query, put them in
+`exclude_repos`:
+
+```toml
+exclude_repos = [
+  "acme/website",
+  "acme/marketing-site",
+]
+```
+
+The list adds these repositories to the search as `-repo:` qualifiers. So the
+PRs of these repositories do not use up any of the 50 results. GitHub ignores
+a name that matches no repository.
+
+The list reads the configuration file again at each refresh. So a change
+shows without a new list. To use another file, set `COMMAND_CENTER_CONFIG` to
+its path.
+
+## How it works
+
+- **One GitHub call for each refresh.** One GraphQL search through
+  `gh api graphql` gets all PRs with their checks, review decision,
+  mergeability and review threads. The list shows the first 50 PRs. For each
+  PR, it counts up to 100 checks and 100 review threads.
+- **Offline or logged out.** The list keeps the last PRs that it got, and
+  shows the error in its header.
+- **One Rex call for all panes.** [`lib/snapshot.lua`](lib/snapshot.lua) runs
+  with `rex do`. It reads each session, tab and pane, with the folder, the
+  agent and the width of each terminal. One process reads all of this, not one
+  `rex` command for each pane.
+- **Events.** The list runs `rex events` for its session. A tab switch
+  (`active_window_changed`) moves the list and selects the PR of the new tab.
+  A change of the layout (`session_view_changed`) shows when the list is alone
+  in a tab. If the event stream stops, the list starts it again after 5
+  seconds.
+- **The move.** The list moves itself with `session.move_block`, beside the
+  top pane at the right edge of the new tab. If the list had the focus, the
+  focus goes back to the pane that you were in. Each move waits for the move
+  before it.
+- **The width.** The list saves its width in columns in
+  `~/.local/state/rex/command-center/width.json`. It saves the width only when
+  it shares its tab, the tab is not zoomed, and a Rex app shows it. A terminal
+  that no app shows has 80 columns, and that is not your width.
+- **Its own pane.** Rex sets `REX_BLOCK` in each terminal, and a block keeps
+  its ID when it moves to another tab. So the list always knows its pane. The
+  pane has the label `Command Center`. `open` finds the list by this label and
+  by its process.
+- **After a restart.** If Rex brings back the pane of the list as a shell with
+  the label `Command Center`, `open` starts a new list and closes that shell.
+- **Short PATH.** The Rex server runs an action with a short `PATH`, such as
+  `/usr/bin:/bin`. [`bin/command-center`](bin/command-center) finds `rex` and
+  `node` in their usual folders. Set `REX_BIN` or `NODE_BIN` to use another
+  file.
+- **Intel tools on Apple Silicon.** Without Rosetta, an Intel build of `gh` or
+  `git` cannot start. The list then tries the same tool from
+  `/opt/homebrew/bin`.
+- **Demo mode.** With `COMMAND_CENTER_DEMO=1`, the list shows made-up PRs in
+  made-up repositories. Use it for screenshots that must not show your own
+  repositories:
+
+  ```sh
+  ~/.local/share/rex-command-center/bin/command-center demo
+  ```
+
+## Differences from herdr-command-center
+
+- herdr has Spaces. Rex has tabs in sessions. So a click goes to a tab, and
+  the list follows you from tab to tab in its session.
+- herdr plugins have hooks for focus events. Rex has an event stream. So the
+  list itself watches the events while it runs. You do not need a hook or a
+  lock file.
+- A herdr pane gets a new ID when it moves. A Rex block keeps its ID. So the
+  list does not save a record of its pane.
+- The herdr version nudges the split after each move, because herdr does not
+  resize the pane that a new split divides. The Rex version does not do this.
+- The list opens a PR with `rex open`. Then the PR opens on the computer of
+  the Rex app, also with a remote Rex server.
+
+## Limits
+
+- The list follows you only in its own session.
+- A click finds a tab in another session only when a Rex app shows the
+  session of the list.
+- The behavior after a restart of the Rex server is not tested. If the pane
+  of the list comes back as a shell, use `open` again.
+- A pane on another host has a folder that is not on this machine. The list
+  does not look at the checkouts of these panes.
+
+## Tests
+
+```sh
+node --test
+```
+
+The tests do not need Rex or GitHub.
+
+## License
+
+[MIT](LICENSE)

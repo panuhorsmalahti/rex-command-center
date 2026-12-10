@@ -1,0 +1,30 @@
+# rex-command-center configuration.
+#
+# Copy this file to ~/.config/rex/command-center.toml and change it as you
+# want. Every key is optional and has the default shown here. The list reads
+# the file again at each refresh, so you do not have to open it again.
+
+# The GitHub search that picks the PRs. Anything that the GitHub search box
+# takes works here. The list shows the first 50 results, the most recently
+# updated first, unless the query has its own `sort:`.
+#   query = "is:pr is:open author:@me org:acme"         # one organization
+#   query = "is:pr is:open review-requested:@me"        # PRs that wait for your review
+#   query = "is:pr author:@me merged:>=2026-10-01"      # merged PRs, marked 🟣
+query = "is:pr is:open author:@me archived:false"
+
+# Repositories ("owner/name") whose PRs the list never shows. The list adds
+# them to the search as `-repo:` qualifiers, so they do not use up any of the
+# 50 results.
+exclude_repos = [
+  # "acme/website",
+]
+
+# List draft PRs (dimmed). false leaves them out.
+show_drafts = true
+
+# How often the list refreshes by itself, in seconds. The minimum is 30.
+# Push `r` in the list to refresh at once.
+refresh_seconds = 120
+
+# Move the list to each tab that you go to. false leaves it in its tab.
+follow = true

@@ -1,0 +1,73 @@
+#!/bin/sh
+# Run command-center.js with node, and tell it where the rex command is.
+#
+#   command-center open [block=ID]   open the list beside a pane, or focus it
+#   command-center once              print the list one time
+#   command-center demo              open the list with made-up PRs
+#   command-center                   run the list in this terminal
+#
+# The Rex server runs an action from init.lua with a short PATH, such as
+# /usr/bin:/bin. Then node and rex are not on the PATH. So the script looks
+# for them in the usual places too.
+set -u
+
+here=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+script="$here/command-center.js"
+
+find_rex() {
+  if [ -n "${REX_BIN:-}" ]; then echo "$REX_BIN"; return; fi
+  if command -v rex >/dev/null 2>&1; then command -v rex; return; fi
+  # The binary of the parent process, if it is rex: the Rex server or a rex
+  # command. Then the usual install paths of Rex for Mac and Linux.
+  for f in \
+    "$(readlink "/proc/$PPID/exe" 2>/dev/null)" \
+    "$(ps -p "$PPID" -o comm= 2>/dev/null)" \
+    "$(lsof -a -p "$PPID" -d txt -Fn 2>/dev/null | sed -n 's/^n//p' | head -n 1)" \
+    "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" \
+    /usr/local/bin/rex /usr/bin/rex; do
+    case "$f" in /*/rex) if [ -x "$f" ]; then echo "$f"; return; fi ;; esac
+  done
+}
+
+find_node() {
+  if [ -n "${NODE_BIN:-}" ]; then echo "$NODE_BIN"; return; fi
+  if command -v node >/dev/null 2>&1; then command -v node; return; fi
+  for f in /opt/homebrew/bin/node /usr/local/bin/node "$HOME/.volta/bin/node" "$HOME/.local/bin/node" /usr/bin/node; do
+    if [ -x "$f" ]; then echo "$f"; return; fi
+  done
+  # The newest node of nvm.
+  for f in "$HOME"/.nvm/versions/node/*/bin/node; do
+    if [ -x "$f" ]; then last=$f; fi
+  done
+  if [ -n "${last:-}" ]; then echo "$last"; fi
+}
+
+rex_bin=$(find_rex)
+case "$rex_bin" in
+  */rex) ;;
+  *) rex_bin="" ;;
+esac
+if [ -z "$rex_bin" ] || [ ! -x "$rex_bin" ]; then
+  echo "command-center: cannot find the rex command. Set REX_BIN to its path." >&2
+  exit 1
+fi
+node_bin=$(find_node)
+if [ -z "$node_bin" ] || [ ! -x "$node_bin" ]; then
+  echo "command-center: cannot find node 18 or later. Set NODE_BIN to its path." >&2
+  exit 1
+fi
+export REX_BIN="$rex_bin"
+
+action=${1:-run}
+[ $# -gt 0 ] && shift
+
+case "$action" in
+  open) exec "$node_bin" "$script" --open "$@" ;;
+  once) exec "$node_bin" "$script" --once "$@" ;;
+  demo) COMMAND_CENTER_DEMO=1 exec "$node_bin" "$script" --open "$@" ;;
+  run) exec "$node_bin" "$script" "$@" ;;
+  *)
+    echo "command-center: unknown command: $action (use open, once, demo or run)" >&2
+    exit 2
+    ;;
+esac
