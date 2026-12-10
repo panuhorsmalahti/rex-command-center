@@ -1,8 +1,8 @@
 # rex-command-center
 
-> A [Rex](https://www.superlogical.com/rex) pane that lists the work you have in flight. For now, that is your open pull requests, with marks for CI, merge conflicts, reviews and open review threads.
+> A [Rex](https://www.superlogical.com/rex) pane that lists the work you have in flight. For now, that is your open pull requests and the pull requests that merged in the last three hours, with marks for CI, merge conflicts, reviews and open review threads.
 
-![The Command Center pane lists twelve pull requests from four repositories. Each pull request has marks for its checks, its review state, its merge conflicts and its open review threads.](docs/screenshot.png)
+![The Command Center pane lists thirteen pull requests from four repositories. Each pull request has marks for its checks, its review state, its merge conflicts and its open review threads. One pull request is merged.](docs/screenshot.png)
 
 <sub>Demo mode: the repositories and the pull requests are made up.</sub>
 
@@ -146,10 +146,14 @@ column that no PR uses.
 | 🟡 | Checks still run. |
 | 🔀 | The PR has merge conflicts. This mark replaces the CI mark. |
 | 💬 | The PR has review threads that nobody resolved. |
-| 🟣 | The PR is merged. You see this mark only with a `query` that finds merged PRs. |
+| 🟣 | The PR merged in the last three hours, or in the time that `merged_hours` sets. |
 
 Draft PRs are dim. Set `show_drafts = false` to remove them. The column on the
 right shows when each PR changed last.
+
+A merged PR stays in the list for three hours. So the tab that worked on the
+PR still finds it in the list after the merge. Set `merged_hours = 0` to list
+only open PRs.
 
 The list puts the PRs in groups by repository. The repository with the most
 recently updated PR is first. In each group, the newest PR is first.
@@ -168,6 +172,7 @@ cp ~/.local/share/rex-command-center/examples/config.toml ~/.config/rex/command-
 | `query` | `"is:pr is:open author:@me archived:false"` | The GitHub search that picks the PRs. |
 | `exclude_repos` | `[]` | The repositories (`"owner/name"`) whose PRs the list never shows. |
 | `show_drafts` | `true` | Show draft PRs (dim). `false` removes them. |
+| `merged_hours` | `3` | Also show the PRs that merged in the last this many hours (🟣). `0` shows only open PRs. |
 | `refresh_seconds` | `120` | How often the list refreshes by itself. The minimum is 30. |
 | `follow` | `true` | Move the list to the tab you go to. `false` keeps it in its tab. |
 
@@ -176,8 +181,12 @@ cp ~/.local/share/rex-command-center/examples/config.toml ~/.config/rex/command-
 ```toml
 query = "is:pr is:open author:@me org:acme"             # one organization
 query = "is:pr is:open review-requested:@me"            # PRs that wait for your review
-query = "is:pr author:@me merged:>=2026-10-01"          # merged PRs, marked 🟣
+query = "is:pr author:@me merged:>=2026-10-01"          # PRs merged since October, marked 🟣
 ```
+
+The merged PRs come from the same `query`. The list replaces `is:open` with
+"merged in the last `merged_hours`". For example, with `review-requested:@me`,
+the merged PRs are the PRs that you had to review and that merged since then.
 
 To hide some repositories without a change to the query, put them in
 `exclude_repos`:
@@ -199,10 +208,11 @@ its path.
 
 ## How it works
 
-- **One GitHub call for each refresh.** One GraphQL search through
-  `gh api graphql` gets all PRs with their checks, review decision,
-  mergeability and review threads. The list shows the first 50 PRs. For each
-  PR, it counts up to 100 checks and 100 review threads.
+- **One GitHub call for each refresh.** One GraphQL request through
+  `gh api graphql` does two searches: the open PRs, and the PRs that merged
+  recently. It gets all PRs with their checks, review decision, mergeability
+  and review threads. The list shows the first 50 PRs of each search. For
+  each PR, it counts up to 100 checks and 100 review threads.
 - **Offline or logged out.** The list keeps the last PRs that it got, and
   shows the error in its header.
 - **One Rex call for all panes.** [`lib/snapshot.lua`](lib/snapshot.lua) runs

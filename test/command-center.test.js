@@ -44,6 +44,49 @@ test("searchQuery adds excluded repos, drafts and the sort", () => {
   assert.equal(cc.searchQuery(cc.makeConfig({ query: "is:pr sort:created-asc" })), "is:pr sort:created-asc");
 });
 
+test("makeConfig keeps merged_hours = 0, and replaces a bad value", () => {
+  assert.equal(cc.makeConfig({}).merged_hours, 3);
+  assert.equal(cc.makeConfig({ merged_hours: 0 }).merged_hours, 0);
+  assert.equal(cc.makeConfig({ merged_hours: 12 }).merged_hours, 12);
+  assert.equal(cc.makeConfig({ merged_hours: -1 }).merged_hours, 3);
+  assert.equal(cc.makeConfig({ merged_hours: "many" }).merged_hours, 3);
+});
+
+test("mergedQuery replaces open with merged in the last merged_hours", () => {
+  const now = Date.parse("2026-12-10T12:00:00.000Z");
+  const cfg = cc.makeConfig({ exclude_repos: ["acme/web"], show_drafts: false });
+  assert.equal(
+    cc.mergedQuery(cfg, now),
+    "is:pr author:@me archived:false is:merged merged:>=2026-12-10T09:00:00Z -repo:acme/web draft:false sort:updated-desc",
+  );
+  assert.equal(
+    cc.mergedQuery(cc.makeConfig({ query: "state:open is:pr reopened:x", merged_hours: 1 }), now),
+    "is:pr reopened:x is:merged merged:>=2026-12-10T11:00:00Z sort:updated-desc",
+  );
+  assert.equal(cc.mergedQuery(cc.makeConfig({ merged_hours: 0 }), now), "");
+});
+
+test("combinePrs shows each PR one time, newest first", () => {
+  const node = (number, updatedAt, state = "OPEN") => ({
+    number,
+    url: `https://github.com/acme/web/pull/${number}`,
+    title: `PR ${number}`,
+    state,
+    updatedAt,
+    repository: { nameWithOwner: "acme/web" },
+  });
+  const data = {
+    open: { nodes: [node(3, "2026-12-10T10:00:00Z"), node(1, "2026-12-01T10:00:00Z"), null] },
+    merged: { nodes: [node(2, "2026-12-10T11:00:00Z", "MERGED"), node(3, "2026-12-10T10:00:00Z")] },
+  };
+  const numbers = (prs) => prs.map((p) => p.number);
+  assert.deepEqual(numbers(cc.combinePrs(data, cc.makeConfig({}))), [2, 3, 1]);
+  // A query with its own sort keeps the order: the open PRs, then the merged PRs.
+  assert.deepEqual(numbers(cc.combinePrs(data, cc.makeConfig({ query: "is:pr sort:created-asc" }))), [3, 1, 2]);
+  assert.deepEqual(numbers(cc.combinePrs({ open: { nodes: [node(5, "2026-12-01T00:00:00Z")] } }, cc.makeConfig({}))), [5]);
+  assert.deepEqual(cc.combinePrs(undefined, cc.makeConfig({})), []);
+});
+
 test("ciState: one failure fails, a running check is pending", () => {
   assert.equal(cc.ciState([]), "");
   assert.equal(cc.ciState(null), "");
