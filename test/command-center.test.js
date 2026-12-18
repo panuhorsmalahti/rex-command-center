@@ -190,12 +190,24 @@ test("blocksOf lists the blocks of all layers", () => {
   assert.deepEqual(cc.blocksOf(null), []);
 });
 
-test("splitRatio keeps the width of the list, within limits", () => {
-  assert.equal(cc.splitRatio(0, 100), 0.62);
-  assert.equal(cc.splitRatio(40, 0), 0.62);
-  assert.equal(cc.splitRatio(40, 160), 0.75);
-  assert.equal(cc.splitRatio(10, 200), 0.8);
-  assert.equal(cc.splitRatio(150, 160), 0.25);
+test("leavesOf lists the tiled panes with their rectangles", () => {
+  assert.deepEqual(cc.leavesOf(WINDOW), [
+    { id: "a", rect: [0, 0, 0.5, 1] },
+    { id: "b", rect: [0.5, 0, 0.5, 0.5] },
+    { id: "c", rect: [0.5, 0.5, 0.5, 0.5] },
+  ]);
+  assert.deepEqual(cc.leavesOf(undefined), []);
+});
+
+test("splitRatio gives the list the same share of each tab, within limits", () => {
+  assert.equal(cc.splitRatio(0, 1), 0.62);
+  assert.equal(cc.splitRatio(0.3, 0), 0.62);
+  // Beside a pane as wide as the tab, the list gets its share of the tab.
+  assert.equal(cc.splitRatio(0.25, 1), 0.75);
+  // Beside a pane with half of the tab, it gets the same share of the tab.
+  assert.equal(cc.splitRatio(0.25, 0.5), 0.5);
+  assert.equal(cc.splitRatio(0.05, 1), 0.9);
+  assert.equal(cc.splitRatio(0.6, 0.5), 0.25);
 });
 
 test("panesOf lists terminal panes with their tab, and marks remote panes", () => {

@@ -23,7 +23,7 @@
 
 const { execFile, spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const { readFileSync, writeFileSync, mkdirSync } = fs;
+const { readFileSync, mkdirSync } = fs;
 const { homedir } = require("node:os");
 const { join } = require("node:path");
 
@@ -570,11 +570,6 @@ function apiSync(method, params) {
   return r.status === 0 ? parseJson(r.stdout) : null;
 }
 
-async function api(method, params) {
-  const r = await run(REX, ["api", "call", method, JSON.stringify(params)], { encoding: "utf8", timeout: 15000, maxBuffer: 16 << 20 });
-  return r.error ? null : parseJson(r.stdout);
-}
-
 // Every session, tab and pane, with the folder and agent of each pane, from
 // lib/snapshot.lua. One `rex do` reads all of it.
 async function snapshot() {
@@ -593,17 +588,7 @@ function blocksOf(window) {
 // The list goes there, so that it shows as a column beside your work, not
 // between two panes of it. Only the tiled layout counts.
 function rightEdge(window, except) {
-  const tiled = (window?.layers || []).find((l) => l.kind === "tiled");
-  const leaves = [];
-  const walk = (node) => {
-    if (!node) return;
-    if (node.block_id && node.block_id !== except) leaves.push({ id: node.block_id, rect: node.rect || [0, 0, 0, 0] });
-    if (node.split) {
-      walk(node.split.before);
-      walk(node.split.after);
-    }
-  };
-  walk(tiled?.layout);
+  const leaves = leavesOf(window).filter((l) => l.id !== except);
   const right = (l) => l.rect[0] + l.rect[2];
   let best = null;
   for (const l of leaves) {
@@ -612,32 +597,48 @@ function rightEdge(window, except) {
   return best?.id || "";
 }
 
+// The blocks of the tiled layout of a tab, each with its rectangle as
+// fractions of the tab: [left, top, width, height].
+function leavesOf(window) {
+  const tiled = (window?.layers || []).find((l) => l.kind === "tiled");
+  const leaves = [];
+  const walk = (node) => {
+    if (!node) return;
+    if (node.block_id) leaves.push({ id: node.block_id, rect: node.rect || [0, 0, 0, 0] });
+    if (node.split) {
+      walk(node.split.before);
+      walk(node.split.after);
+    }
+  };
+  walk(tiled?.layout);
+  return leaves;
+}
+
 // The share of the target pane that your work keeps, when the width of the
 // list is not known: the list gets the other 38%.
 const DEFAULT_RATIO = 0.62;
 
-// The split ratio that gives the list `listCols` columns of a pane that has
-// `targetCols` columns. Your work keeps from 25% to 80% of the pane.
-function splitRatio(listCols, targetCols) {
-  if (!listCols || !targetCols) return DEFAULT_RATIO;
-  return Math.max(0.25, Math.min(0.8, 1 - listCols / targetCols));
+// The split ratio that gives the list `share` of the width of the tab,
+// beside a pane that has `anchorShare` of it. Your work keeps from 25% to 90%
+// of the pane.
+//
+// The width is a share of the tab and not columns because Rex keeps the last
+// size of a terminal that no app shows: a pane of a tab that you do not see
+// often has the columns that it had beside the list. The rectangles of the
+// layout are always right, and the tabs of a session all have the same size.
+function splitRatio(share, anchorShare) {
+  if (!share || !anchorShare) return DEFAULT_RATIO;
+  return Math.max(0.25, Math.min(0.9, 1 - share / anchorShare));
 }
 
-// The width that you gave the list, in columns. 0 when it is not known.
-function rememberedWidth() {
+// The width that you gave the list, as a share of its tab. lib/follow.lua
+// saves it when you resize the list. 0 when it is not known.
+function rememberedShare() {
   try {
-    return Number(parseJson(readFileSync(WIDTH_PATH, "utf8"))?.width) || 0;
+    const share = Number(parseJson(readFileSync(WIDTH_PATH, "utf8"))?.share);
+    return share > 0 && share < 1 ? share : 0;
   } catch {
     return 0;
-  }
-}
-
-function rememberWidth(cols) {
-  try {
-    mkdirSync(STATE_DIR, { recursive: true });
-    writeFileSync(WIDTH_PATH, JSON.stringify({ width: cols }));
-  } catch {
-    // Not remembered: the next move uses the default width.
   }
 }
 
@@ -939,6 +940,12 @@ function followArgs(extra = []) {
 // (when the Rex server restarts, for example), the list starts it again.
 function watchTabs() {
   if (!OWN_BLOCK || DEMO) return;
+  try {
+    // lib/follow.lua saves the width of the list here.
+    mkdirSync(STATE_DIR, { recursive: true });
+  } catch {
+    // Then the width is not saved, and the list uses the default width.
+  }
   const child = spawn(REX, followArgs(), { stdio: ["ignore", "pipe", "ignore"] });
   follower = { child, follow: ui.cfg.follow };
   let buffer = "";
@@ -967,26 +974,6 @@ function syncFollower() {
   follower = null;
   old.kill();
   watchTabs();
-}
-
-// The width of the list when it shares its tab, and its tab is not zoomed. A
-// list alone in a tab, or zoomed, is as wide as the tab, and that is not the
-// width you want. Only a list that a Rex app shows has a real width: a
-// terminal that no app shows has 80 columns.
-let widthTimer = null;
-
-function noteWidth() {
-  clearTimeout(widthTimer);
-  widthTimer = setTimeout(async () => {
-    if (DEMO || !OWN_BLOCK) return;
-    const sessionId = await ownBlockSession();
-    const view = sessionId && (await api("session.view", { session_id: sessionId }));
-    const mine = (view?.windows || []).find((w) => blocksOf(w).includes(OWN_BLOCK));
-    if (!mine || blocksOf(mine).length < 2 || mine.zoomed_block_id) return;
-    const r = await run(REX, ["block", "call", "-s", OWN_BLOCK, "-b", OWN_BLOCK, "size", "{}"], { encoding: "utf8", timeout: 10000 });
-    const size = parseJson(r.stdout);
-    if (size?.columns && (size.desired || []).length) rememberWidth(size.columns);
-  }, 500);
 }
 
 // ---------------------------------------------------------------------------
@@ -1261,10 +1248,7 @@ function runPane() {
     for (const key of keys(data)) onKey(key, quit);
     if (!done) draw();
   });
-  stdout.on("resize", () => {
-    draw();
-    noteWidth();
-  });
+  stdout.on("resize", draw);
   for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) process.on(sig, () => quit());
   // The ages and the "updated" clock get old between refreshes.
   setInterval(draw, 30000).unref();
@@ -1272,7 +1256,6 @@ function runPane() {
   refresh();
   watchTabs();
   process.on("exit", () => follower?.child.kill());
-  noteWidth();
 }
 
 // ---------------------------------------------------------------------------
@@ -1341,8 +1324,8 @@ function openPane() {
 
   const window = view.windows.find((w) => w.window_id === windowId);
   const anchor = rightEdge(window) || from;
-  const size = parseJson(rexSync(["block", "call", "-s", anchor, "-b", anchor, "size", "{}"]).stdout);
-  const ratio = splitRatio(rememberedWidth(), size?.columns);
+  const anchorRect = leavesOf(window).find((l) => l.id === anchor)?.rect;
+  const ratio = splitRatio(rememberedShare(), anchorRect?.[2]);
   const opened = apiSync("session.new_split", {
     session_id: sessionId,
     anchor_id: anchor,
@@ -1400,6 +1383,7 @@ if (require.main === module) {
     remoteRepo,
     worksOn,
     rightEdge,
+    leavesOf,
     splitRatio,
     blocksOf,
     panesOf,

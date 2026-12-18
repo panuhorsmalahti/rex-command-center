@@ -88,8 +88,13 @@ To print the list one time, without the pane, run this command:
 A Rex pane is in one tab, and no pane shows in all tabs. Floating panes also
 belong to one tab. So the list follows you. When you go to another tab of its
 session, the list moves to the right edge of that tab, at the width that it
-had. Resize the list one time, and it keeps that width in each tab. The
+had. Resize the list in any tab, and it keeps that width in all tabs. The
 program of the list does not stop during the move, so nothing loads again.
+
+The list keeps its width as a share of the tab. If a tab has panes side by
+side, the list takes its width from the pane at the right edge. That pane
+keeps at least a quarter of its width. So beside a narrow pane, the list can
+be narrower. In the next tab, it has its full width again.
 
 The move comes about 0.1 seconds after you switch tabs in the tab bar. So for
 a short time, you can see the new tab without the list. When you click a PR in
@@ -229,17 +234,23 @@ its path.
   connected to the Rex server and gets the events of the session of the list.
   On a tab switch (`active_window_changed`), it moves the list, and it tells
   the list to select the PR of the new tab. On a change of the layout
-  (`session_view_changed`), it looks for a list that is alone in a tab. If the
+  (`session_view_changed`), it saves the width of the list if you resized
+  it, and it looks for a list that is alone in a tab. If the
   script stops, the list starts it again after 5 seconds.
 - **The move.** `follow.lua` moves the list with `session.move_block`, beside
   the top pane at the right edge of the new tab. If the list had the focus,
   the focus goes back to the pane that you used last in that tab. The script
   does not start a process for each API call, so a move takes some
   milliseconds.
-- **The width.** The list saves its width in columns in
-  `~/.local/state/rex/command-center/width.json`. It saves the width only when
-  it shares its tab, the tab is not zoomed, and a Rex app shows it. A terminal
-  that no app shows has 80 columns, and that is not your width.
+- **The width.** `follow.lua` saves the width of the list in
+  `~/.local/state/rex/command-center/width.json`, as a share of the width of
+  the tab. It saves the width only when you resize the list: when the list
+  stays in its tab, no pane opens or closes in that tab, and only the width
+  of the list changes. A move to another tab is not a resize, and neither is
+  a zoom. The width is a share and not columns because Rex keeps the last
+  size of a terminal that no app shows. A pane in a tab that you do not see
+  often has the columns that it had beside the list. The layout always has
+  the right shares, and all tabs of a session have the same size.
 - **Its own pane.** Rex sets `REX_BLOCK` in each terminal, and a block keeps
   its ID when it moves to another tab. So the list always knows its pane. The
   pane has the label `Command Center`. `open` finds the list by this label and
